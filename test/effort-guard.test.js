@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { clampSelection, EffortCache, installEffortGuard, isDisabled, nearestPermitted } from '../src/effort-guard.js'
+import { clampSelection, EffortCache, forbiddenDefault, installEffortGuard, isDisabled, nearestPermitted } from '../src/effort-guard.js'
 
 /** A policy that disables the two expensive levels everywhere. */
 const policy = (disabled = ['high', 'max']) => ({
@@ -56,14 +56,14 @@ test('a cold route clamps downward using the known ordering', () => {
 test('a warm route clamps to the nearest permitted advertised level', () => {
   // `max` and `high` are off, so the next cheaper advertised level is `low`.
   const cache = new EffortCache()
-  cache.set('p', 'm', advertised)
+  cache.set('p', 'm', { efforts: advertised })
   const clamped = clampSelection({ provider: 'p', model: 'm', reasoningEffort: 'max' }, policy(), cache)
   assert.equal(clamped.reasoningEffort, 'low')
 })
 
 test('a permitted selection is returned as the same object', () => {
   const cache = new EffortCache()
-  cache.set('p', 'm', advertised)
+  cache.set('p', 'm', { efforts: advertised })
   const selection = { provider: 'p', model: 'm', reasoningEffort: 'low' }
   assert.equal(clampSelection(selection, policy(), cache), selection)
 })
@@ -82,7 +82,7 @@ test('an empty disabled list leaves the selection untouched', () => {
 
 test('a scoped policy ignores another route', () => {
   const cache = new EffortCache()
-  cache.set('other', 'model', advertised)
+  cache.set('other', 'model', { efforts: advertised })
   const scoped = { ...policy(), applyToAllModels: false, provider: 'deepseek', model: 'v4' }
   const selection = { provider: 'other', model: 'model', reasoningEffort: 'max' }
   assert.equal(clampSelection(selection, scoped, cache), selection)
@@ -98,7 +98,7 @@ test('isDisabled answers only for a route the policy covers', () => {
 
 test('the guard clamps what the loop reads', () => {
   const cache = new EffortCache()
-  cache.set('p', 'm', advertised)
+  cache.set('p', 'm', { efforts: advertised })
   const agent = fakeAgent({ provider: 'p', model: 'm', reasoningEffort: 'max' })
   const dispose = installEffortGuard(agent, { policy: () => policy(), cache })
   assert.equal(agent.model.current().reasoningEffort, 'low')
@@ -107,7 +107,7 @@ test('the guard clamps what the loop reads', () => {
 
 test('the guard clamps what a caller records', () => {
   const cache = new EffortCache()
-  cache.set('p', 'm', advertised)
+  cache.set('p', 'm', { efforts: advertised })
   const agent = fakeAgent({ provider: 'p', model: 'm', reasoningEffort: 'low' })
   installEffortGuard(agent, { policy: () => policy(), cache })
   // A caller that asks for a disabled level has it lowered before it is logged.
@@ -117,7 +117,7 @@ test('the guard clamps what a caller records', () => {
 
 test('the guard leaves a permitted recorded selection alone', () => {
   const cache = new EffortCache()
-  cache.set('p', 'm', advertised)
+  cache.set('p', 'm', { efforts: advertised })
   const agent = fakeAgent({ provider: 'p', model: 'm', reasoningEffort: 'low' })
   installEffortGuard(agent, { policy: () => policy(), cache })
   agent.model.select({ provider: 'p', model: 'm', reasoningEffort: 'off' })
@@ -126,7 +126,7 @@ test('the guard leaves a permitted recorded selection alone', () => {
 
 test('disposing the guard restores the original model face', () => {
   const cache = new EffortCache()
-  cache.set('p', 'm', advertised)
+  cache.set('p', 'm', { efforts: advertised })
   const agent = fakeAgent({ provider: 'p', model: 'm', reasoningEffort: 'max' })
   const dispose = installEffortGuard(agent, { policy: () => policy(), cache })
   assert.equal(Object.hasOwn(agent.model, 'current'), true)
@@ -141,7 +141,7 @@ test('disposing the guard restores the original model face', () => {
 
 test('the guard follows a policy that changes while it is installed', () => {
   const cache = new EffortCache()
-  cache.set('p', 'm', advertised)
+  cache.set('p', 'm', { efforts: advertised })
   const agent = fakeAgent({ provider: 'p', model: 'm', reasoningEffort: 'max' })
   let active = policy([])
   installEffortGuard(agent, { policy: () => active, cache })
@@ -153,8 +153,8 @@ test('the guard follows a policy that changes while it is installed', () => {
 
 test('the cache tracks catalog changes per provider', () => {
   const cache = new EffortCache()
-  cache.set('a', 'm', advertised)
-  cache.set('b', 'm', advertised)
+  cache.set('a', 'm', { efforts: advertised })
+  cache.set('b', 'm', { efforts: advertised })
   cache.invalidateProvider('a')
   assert.equal(cache.get('a', 'm'), undefined)
   assert.notEqual(cache.get('b', 'm'), undefined)
@@ -178,4 +178,34 @@ test('a rankable level is still clamped before the route resolves', () => {
   const clamped = clampSelection({ provider: 'p', model: 'm', reasoningEffort: 'max' }, policy(['max']), cache)
   assert.notEqual(clamped.reasoningEffort, 'max')
   assert.equal(clamped.reasoningEffort, 'high')
+})
+
+test('an unspecified effort keeps the adapter default', () => {
+  // A request that names no effort takes the route default. Clamping it to the
+  // highest permitted level would raise spending the user never asked for.
+  const cache = new EffortCache()
+  cache.set('p', 'm', { efforts: advertised, defaultEffort: 'high' })
+  const selection = { provider: 'p', model: 'm' }
+  assert.equal(clampSelection(selection, policy([]), cache), selection)
+})
+
+test('a disabled adapter default steps down even though no request named it', () => {
+  const cache = new EffortCache()
+  cache.set('p', 'm', { efforts: advertised, defaultEffort: 'high' })
+  const clamped = clampSelection({ provider: 'p', model: 'm' }, policy(['high', 'max']), cache)
+  assert.equal(clamped.reasoningEffort, 'low')
+})
+
+test('a forbidden default is reported for callers that name no effort', () => {
+  const cache = new EffortCache()
+  cache.set('p', 'm', { efforts: advertised, defaultEffort: 'high' })
+  assert.equal(forbiddenDefault('p', 'm', policy(['high']), cache), 'high')
+  assert.equal(forbiddenDefault('p', 'm', policy(['max']), cache), undefined)
+  assert.equal(forbiddenDefault('p', 'm', { ...policy(['high']), enabled: false }, cache), undefined)
+})
+
+test('an unresolved route with no default leaves an unspecified effort alone', () => {
+  const cache = new EffortCache()
+  const selection = { provider: 'p', model: 'm' }
+  assert.equal(clampSelection(selection, policy(['max']), cache), selection)
 })

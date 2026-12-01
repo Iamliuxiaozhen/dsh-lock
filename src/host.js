@@ -15,7 +15,7 @@
  * @module dsh-lock/host
  */
 
-import { EffortCache, installEffortGuard, isDisabled } from './effort-guard.js'
+import { EffortCache, forbiddenDefault, installEffortGuard, isDisabled } from './effort-guard.js'
 import { apiGate } from './gate.js'
 import { hashPassword, PASSWORD_ERROR, validatePassword, verifyPassword } from './password.js'
 import {
@@ -202,14 +202,18 @@ export function apply(ctx) {
    */
   async function effortsOf(provider, model) {
     const cached = efforts.get(provider, model)
-    if (cached !== undefined) return cached
+    if (cached !== undefined) return cached.efforts
     const llm = ctx.get('llm')
     if (llm === undefined) return []
     try {
       const info = await llm.resolveModelInfo(provider, model)
-      const advertised = info.reasoning?.efforts ?? []
-      efforts.set(provider, model, advertised)
-      return advertised
+      // The adapter default travels with the advertised list: a request that
+      // names no effort takes that default, so the guard must know it.
+      efforts.set(provider, model, {
+        efforts: info.reasoning?.efforts ?? [],
+        ...info.reasoning?.defaultEffort === undefined ? {} : { defaultEffort: info.reasoning.defaultEffort },
+      })
+      return efforts.get(provider, model).efforts
     } catch (error) {
       warn(`could not resolve reasoning efforts for ${provider}/${model}: ${String(error)}`)
       return []
@@ -295,8 +299,35 @@ export function apply(ctx) {
   // Fail closed at the model boundary: a disabled effort never reaches a
   // provider, even if a caller bypassed the selection path above.
   ctx.on('llm/stream', (options, next) => {
-    if (!isDisabled(options.reasoningEffort, options.provider, options.model, policy())) return next()
-    warn(`refused model request with disabled reasoning effort "${String(options.reasoningEffort)}"`)
+    const current = policy()
+    // An explicit effort is refused by id, whoever asked for it.
+    if (isDisabled(options.reasoningEffort, options.provider, options.model, current)) {
+      return refuseStream(options.reasoningEffort)
+    }
+    // An omitted effort is not a bypass: the adapter's own default then
+    // applies, so a request that names nothing can still spend at a level the
+    // user disabled. That case is refused only for a conversation request,
+    // which the agent loop produces and the guard above should already have
+    // clamped. An auxiliary request — a title, a compaction summary — chose its
+    // own purpose and effort deliberately, and refusing it would break that
+    // feature instead of protecting the balance.
+    if (options.reasoningEffort !== undefined) return next()
+    const forbidden = forbiddenDefault(options.provider, options.model, current, efforts)
+    if (forbidden === undefined) return next()
+    if (options.purpose !== undefined) {
+      warn(`an auxiliary "${String(options.purpose)}" request uses the disabled default effort "${forbidden}"`)
+      return next()
+    }
+    return refuseStream(forbidden)
+  })
+
+  /**
+   * Answer a refused model request as one terminal failure chunk.
+   * @param effort - the disabled effort the request would have used.
+   * @returns the refused stream.
+   */
+  function refuseStream(effort) {
+    warn(`refused model request that would use disabled reasoning effort "${String(effort)}"`)
     return (async function* refused() {
       yield {
         type: 'finish',
@@ -304,12 +335,12 @@ export function apply(ctx) {
           kind: 'error',
           failure: {
             code: 'INVALID_CONFIG',
-            message: `reasoning effort "${String(options.reasoningEffort)}" is disabled by dsh-lock; choose a permitted level`,
+            message: `reasoning effort "${String(effort)}" is disabled by dsh-lock; choose a permitted level`,
           },
         },
       }
     })()
-  })
+  }
 
   // ---- Request gate -----------------------------------------------------------
 

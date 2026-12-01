@@ -419,3 +419,44 @@ test('a disabled effort never reaches the model boundary', async () => {
   for await (const _chunk of permitted) { /* drain */ }
   assert.equal(reached, true)
 })
+
+test('a request that names a disabled effort is refused', async () => {
+  const { ctx, routes, listeners } = fakeContext({ connection: admitAll })
+  apply(ctx)
+  await call(routes.get('/dsh-lock/settings'), {
+    method: 'POST',
+    body: { effortPolicy: { enabled: true, applyToAllModels: true, disabled: ['max'] } },
+  })
+  const stream = listeners.get('llm/stream')[0]
+  const chunks = []
+  for await (const chunk of stream({ provider: 'p', model: 'm', reasoningEffort: 'max' }, () => {
+    throw new Error('must not delegate')
+  })) chunks.push(chunk)
+  assert.equal(chunks[0].reason.kind, 'error')
+})
+
+test('an auxiliary request is not refused for a disabled default', async () => {
+  // A title or compaction summary picks its own effort deliberately; refusing
+  // it would break that feature rather than protect the balance.
+  const llm = {
+    listProviders: () => [{ id: 'p', name: 'Provider' }],
+    listModels: async () => [{ id: 'm', name: 'Model' }],
+    resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'low' }, { id: 'high' }], defaultEffort: 'high' } }),
+  }
+  const { ctx, routes, listeners } = fakeContext({ connection: admitAll, services: { llm } })
+  apply(ctx)
+  // Warm the cache through the models route, then enable a policy that
+  // disables the adapter default.
+  await call(routes.get('/dsh-lock/models'), { method: 'GET' })
+  await call(routes.get('/dsh-lock/settings'), {
+    method: 'POST',
+    body: { effortPolicy: { enabled: true, applyToAllModels: true, disabled: ['high'] } },
+  })
+  const stream = listeners.get('llm/stream')[0]
+  let reached = false
+  for await (const _chunk of stream({ provider: 'p', model: 'm', purpose: 'session-title' }, async function* () {
+    reached = true
+    yield { type: 'text-delta', text: 't' }
+  })) { /* drain */ }
+  assert.equal(reached, true)
+})
