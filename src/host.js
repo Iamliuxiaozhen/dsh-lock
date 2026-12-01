@@ -406,6 +406,34 @@ export function apply(ctx) {
   /** Client identity used for failure accounting. */
   const clientOf = request => String(request.socket?.remoteAddress ?? 'unknown')
 
+  /**
+   * Verify one password with the shared failure throttle.
+   *
+   * Every route that checks a password goes through here, so the throttle
+   * cannot be sidestepped by trying the change route instead of unlock.
+   *
+   * @param request - node request, for the client identity.
+   * @param password - candidate plaintext.
+   * @param secret - stored secret.
+   * @returns the verification result, or the refusal already sent.
+   */
+  async function checkPassword(request, password, secret) {
+    const client = clientOf(request)
+    const cooldown = attempts.cooldown(client)
+    if (cooldown > 0) return { refusal: { status: 429, code: ERROR.COOLDOWN, extra: { retryAfterMs: cooldown } } }
+    const result = await verifyPassword(password, secret)
+    if (result.ok) {
+      attempts.succeed(client)
+      return { result }
+    }
+    const blocked = attempts.fail(client)
+    return {
+      refusal: blocked
+        ? { status: 429, code: ERROR.COOLDOWN, extra: { retryAfterMs: 30_000 } }
+        : { status: 401, code: ERROR.BAD_PASSWORD, extra: {} },
+    }
+  }
+
   /** Whether this listener serves TLS, which decides the cookie's `Secure` flag. */
   const isSecure = () => ctx.get('webServer')?.protocol === 'https:'
 
@@ -427,12 +455,6 @@ export function apply(ctx) {
       async handler(request, response) {
         if (!admit(request, response)) return
         await ready().catch(() => undefined)
-        const client = clientOf(request)
-        const cooldown = attempts.cooldown(client)
-        if (cooldown > 0) {
-          sendError(response, 429, ERROR.COOLDOWN, { retryAfterMs: cooldown })
-          return
-        }
         const body = await readJsonBody(request)
         if (body === undefined || typeof body.password !== 'string') {
           sendError(response, 400, ERROR.INVALID_REQUEST)
@@ -442,15 +464,12 @@ export function apply(ctx) {
           sendError(response, 409, ERROR.NOT_LOCKED)
           return
         }
-        const result = await verifyPassword(body.password, state.password.secret)
-        if (!result.ok) {
-          const blocked = attempts.fail(client)
-          sendError(response, blocked ? 429 : 401, blocked ? ERROR.COOLDOWN : ERROR.BAD_PASSWORD,
-            blocked ? { retryAfterMs: 30_000 } : {})
+        const checked = await checkPassword(request, body.password, state.password.secret)
+        if (checked.refusal !== undefined) {
+          sendError(response, checked.refusal.status, checked.refusal.code, checked.refusal.extra)
           return
         }
-        attempts.succeed(client)
-        if (result.needsRehash) {
+        if (checked.result.needsRehash) {
           state.password = { ...state.password, secret: await hashPassword(body.password) }
           await save()
         }
@@ -486,10 +505,15 @@ export function apply(ctx) {
         }
         if (state.password !== undefined) {
           const current = typeof body.currentPassword === 'string' ? body.currentPassword : ''
-          const verified = await verifyPassword(current, state.password.secret)
-          if (!verified.ok) {
-            sendError(response, 401, ERROR.BAD_PASSWORD)
+          const checked = await checkPassword(request, current, state.password.secret)
+          if (checked.refusal !== undefined) {
+            sendError(response, checked.refusal.status, checked.refusal.code, checked.refusal.extra)
             return
+          }
+          if (checked.result.needsRehash) {
+            // The current password is correct but was hashed by an older,
+            // cheaper release; replace it while the plaintext is at hand.
+            state.password = { ...state.password, secret: await hashPassword(current) }
           }
         }
         const invalid = validatePassword(body.newPassword)
@@ -564,9 +588,9 @@ export function apply(ctx) {
         const body = await readJsonBody(request)
         if (state.password !== undefined) {
           const current = typeof body?.currentPassword === 'string' ? body.currentPassword : ''
-          const verified = await verifyPassword(current, state.password.secret)
-          if (!verified.ok) {
-            sendError(response, 401, ERROR.BAD_PASSWORD)
+          const checked = await checkPassword(request, current, state.password.secret)
+          if (checked.refusal !== undefined) {
+            sendError(response, checked.refusal.status, checked.refusal.code, checked.refusal.extra)
             return
           }
         }

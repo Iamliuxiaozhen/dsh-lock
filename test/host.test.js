@@ -460,3 +460,23 @@ test('an auxiliary request is not refused for a disabled default', async () => {
   })) { /* drain */ }
   assert.equal(reached, true)
 })
+
+test('the change route shares the unlock failure throttle', async () => {
+  // Otherwise the change route is a side door that guesses passwords without
+  // the cooldown the unlock route enforces.
+  const { ctx, routes } = fakeContext({ connection: admitAll })
+  apply(ctx)
+  await call(routes.get('/dsh-lock/password'), {
+    method: 'POST',
+    body: { newPassword: 'a-long-enough-password', lockEnabled: true },
+  })
+  let last
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    last = await call(routes.get('/dsh-lock/password'), {
+      method: 'POST',
+      body: { currentPassword: 'wrong', newPassword: 'another-long-password' },
+    })
+  }
+  assert.equal(last.status, 429)
+  assert.equal(last.body.error, 'cooldown')
+})
