@@ -274,7 +274,7 @@ window.__ModuleLoader__.load({
 .dlock-page{display:flex;flex-direction:column;gap:28px;max-width:640px}
 .dlock-group{display:flex;flex-direction:column;gap:12px}
 .dlock-group-title{font-size:15px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary);margin:0}
-.dlock-row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.dlock-row{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .dlock-field{display:flex;flex-direction:column;gap:6px}
 .dlock-switch{width:40px;height:22px;border-radius:11px;border:none;cursor:pointer;padding:2px;box-sizing:border-box;
   background:var(--dsw-alias-border-l2);transition:background .15s ease;flex:none}
