@@ -1,0 +1,4 @@
+# dsh-lock bundle layer: one Host entry, plus the browser half its manifest declares.
+- insert:
+    - id: dsh-lock
+      name: dsh-lock
