@@ -33,7 +33,7 @@ window.__ModuleLoader__.load({
       unlock: 'Unlock',
       unlocking: 'Unlocking…',
       lockNow: 'Lock now',
-      lockedOut: 'Too many attempts. Try again in {seconds} s.',
+      lockedOut: 'Too many attempts. Try again in {seconds} seconds.',
       badPassword: 'That password is not correct.',
       sessionExpired: 'This session is no longer unlocked. Unlock the app again.',
       unavailable: 'The lock could not be loaded. Reload the page to retry.',
@@ -99,19 +99,19 @@ window.__ModuleLoader__.load({
       idleTimeout: '闲置后锁定',
       idleTimeoutUnit: '分钟',
       idleTimeoutHint: '设为 0 时，浏览器关闭前一直保持解锁。',
-      effortSection: '推理档位',
-      effortSectionBody: '关闭不想付费的推理档位。被关闭的档位将无法选择；若请求要求该档位，会自动降到仍然允许且最接近的低档位。',
-      effortEnabled: '限制推理档位',
+      effortSection: '推理等级',
+      effortSectionBody: '关闭不想付费的推理等级。被关闭的档位将无法选择；若请求要求该档位，会自动降到仍然允许且最接近的低档位。',
+      effortEnabled: '限制推理等级',
       effortScopeAll: '全部模型',
-      effortProvider: '服务提供方',
+      effortProvider: '提供方',
       effortModel: '模型',
       effortDisabled: '禁用的档位',
-      effortNoModels: '尚未配置任何服务提供方。',
-      effortUnavailable: '该模型未提供可选推理档位。',
+      effortNoModels: '尚未配置任何提供方。',
+      effortUnavailable: '当前模型未提供推理等级。',
       effortNoSelection: '开启限制后即可选择档位。',
       effortActiveLevels: '已禁用：{levels}',
       removePassword: '移除密码',
-      removePasswordBody: '移除密码会同时关闭密码锁与全部推理档位限制。请输入当前密码以确认。',
+      removePasswordBody: '移除密码会同时关闭密码锁与全部推理等级限制。请输入当前密码以确认。',
       removeConfirm: '移除',
       cancel: '取消',
       saving: '正在保存…',
@@ -258,7 +258,8 @@ window.__ModuleLoader__.load({
 .dlock-input{width:100%;box-sizing:border-box;font:inherit;font-size:14px;line-height:20px;padding:8px 10px;
   color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);
   border:.5px solid var(--dsw-alias-border-l2);border-radius:8px}
-.dlock-input:focus{outline:none;border-color:var(--dsw-alias-brand-primary)}
+.dlock-input:focus-visible{outline:none;border-color:var(--dsw-alias-brand-primary);
+  box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary))}
 .dlock-input:disabled{opacity:.6}
 .dlock-button{font:inherit;font-size:14px;line-height:20px;padding:8px 14px;border-radius:8px;cursor:pointer;
   border:.5px solid transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
