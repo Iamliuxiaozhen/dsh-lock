@@ -625,7 +625,12 @@ export function apply(ctx) {
               rows.push({
                 id: model.id,
                 name: model.name ?? model.id,
-                efforts: (info?.reasoning?.efforts ?? []).map(effort => effort.id),
+                efforts: (info?.reasoning?.efforts ?? []).map(effort => ({
+                  id: effort.id,
+                  // The adapter owns the display name; fall back to the id so a
+                  // level this release cannot name still renders something.
+                  name: effort.name ?? effort.id,
+                })),
               })
             }
             if (rows.length > 0) groups.push({ id: provider.id, name: provider.name ?? provider.id, models: rows })

@@ -380,15 +380,24 @@ test('the settings route reports the model catalog the guard can offer', async (
   const llm = {
     listProviders: () => [{ id: 'p', name: 'Provider' }],
     listModels: async () => [{ id: 'm', name: 'Model' }],
-    resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } }),
+    resolveModelInfo: async () => ({
+      reasoning: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] },
+    }),
   }
   const { ctx, routes } = fakeContext({ connection: admitAll, services: { llm } })
   apply(ctx)
   const result = await call(routes.get('/dsh-lock/models'), { method: 'GET' })
   assert.equal(result.status, 200)
-  assert.deepEqual(result.body.groups, [
-    { id: 'p', name: 'Provider', models: [{ id: 'm', name: 'Model', efforts: ['low', 'high'] }] },
-  ])
+  // Display names travel with the ids so the picker can show "High", not "high".
+  assert.deepEqual(result.body.groups, [{
+    id: 'p',
+    name: 'Provider',
+    models: [{
+      id: 'm',
+      name: 'Model',
+      efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
+    }],
+  }])
 })
 
 test('a disabled effort never reaches the model boundary', async () => {
