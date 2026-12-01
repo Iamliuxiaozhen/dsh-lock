@@ -65,6 +65,7 @@ window.__ModuleLoader__.load({
       saving: 'Saving…',
       saveFailed: 'Could not save. Try again.',
       retry: 'Retry',
+      effortCatalogFailed: 'The model list could not be loaded, so no level can be chosen.',
       passwordRequired: 'Enter the current password first.',
     }
 
@@ -111,6 +112,7 @@ window.__ModuleLoader__.load({
       saving: '正在保存…',
       saveFailed: '保存失败，请重试。',
       retry: '重试',
+      effortCatalogFailed: '无法读取模型列表，暂时无法选择等级。',
       passwordRequired: '请先输入当前密码。',
     }
 
@@ -602,7 +604,7 @@ window.__ModuleLoader__.load({
      * @param props - the `t` seat, the state, the model catalog, and a writer.
      * @returns the effort section.
      */
-    function EffortSection({ t, state, catalog, busy, save }) {
+    function EffortSection({ t, state, catalog, busy, save, reloadCatalog }) {
       const policy = state.effortPolicy
       const groups = catalog.groups ?? []
       const provider = groups.find(group => group.id === policy.provider) ?? groups[0]
@@ -628,6 +630,16 @@ window.__ModuleLoader__.load({
       const body = []
       if (!policy.enabled) {
         body.push(h('p', { className: 'dlock-muted', key: 'hint' }, t('effortNoSelection')))
+      } else if (catalog.status === 'error') {
+        // A failed read is not an empty catalog; saying so would send the user
+        // looking for a provider they already configured.
+        body.push(h('div', { className: 'dlock-group', key: 'catalog-error' },
+          h('p', { className: 'dlock-error', role: 'alert' }, t('effortCatalogFailed')),
+          h('button', {
+            type: 'button',
+            className: 'dlock-button secondary',
+            onClick: () => { reloadCatalog() },
+          }, t('retry'))))
       } else if (groups.length === 0) {
         body.push(h('p', { className: 'dlock-muted', key: 'empty' }, t('effortNoModels')))
       } else {
@@ -771,9 +783,11 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState(undefined)
       const [catalog, setCatalog] = useState({ status: 'loading', groups: [] })
       const [removeOpen, setRemoveOpen] = useState(false)
+      const [catalogAttempt, setCatalogAttempt] = useState(0)
 
       useEffect(() => {
         let cancelled = false
+        setCatalog({ status: 'loading', groups: [] })
         void request('/dsh-lock/models').then(result => {
           if (cancelled) return
           setCatalog({
@@ -784,7 +798,10 @@ window.__ModuleLoader__.load({
         return () => {
           cancelled = true
         }
-      }, [])
+      }, [catalogAttempt])
+
+      /** Ask for the model catalog again after a failed read. */
+      const reloadCatalog = () => setCatalogAttempt(attempt => attempt + 1)
 
       if (snapshot.status === 'loading') return null
       if (snapshot.status === 'error') {
@@ -831,6 +848,7 @@ window.__ModuleLoader__.load({
         catalog,
         busy,
         save,
+        reloadCatalog,
       }))
       if (error !== undefined) {
         sections.push(h('p', { key: 'error', className: 'dlock-error', role: 'alert' }, error))
