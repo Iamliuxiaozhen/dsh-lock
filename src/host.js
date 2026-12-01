@@ -261,17 +261,24 @@ export function apply(ctx) {
   // The selection the loop reads and records is clamped, so the logged request
   // header describes what the provider actually receives.
   ctx.on('agent/created', async ({ agent }) => {
-    const liveEfforts = ctx.get('llm')
+    // The stored policy must be in memory before the guard can honour it, so
+    // wait for that one read. It resolves immediately on every later agent.
     await ready().catch(error => warn(`state load failed: ${String(error)}`))
+
+    // Install the guard synchronously, before this agent can propose a step:
+    // the loop reads the selection at its first step boundary, and waiting on
+    // the model catalog here would let that first read through unclamped.
+    installEffortGuard(agent, { policy, cache: efforts })
+
+    // Warming the cache only sharpens the clamp; it must never delay the agent.
     const policyNow = policy()
-    if (policyNow.enabled && policyNow.disabled.length > 0 && liveEfforts !== undefined) {
-      await warmCatalog(liveEfforts)
-    }
-    await warmAgent(agent)
-    const dispose = installEffortGuard(agent, { policy, cache: efforts })
-    void dispose
-    // Agents dispose their own scope; this listener owns no registration, so
-    // the override lives exactly as long as the agent object does.
+    if (!policyNow.enabled || policyNow.disabled.length === 0) return
+    const llm = ctx.get('llm')
+    if (llm === undefined) return
+    void (async () => {
+      await warmAgent(agent)
+      await warmCatalog(llm)
+    })().catch(error => warn(`effort warm-up failed: ${String(error)}`))
   })
 
   // A catalog change invalidates the cached effort lists.

@@ -84,6 +84,14 @@ function fallbackEfforts() {
  *
  * Pure and synchronous, so it can run inside the loop's own read path.
  *
+ * The route's advertised list is authoritative. When it has not been resolved
+ * yet the guard falls back to the known ordering, but only for a level it can
+ * actually rank: an adapter may advertise a level this release has no name
+ * for, and re-mapping it through the fallback list would silently change a
+ * choice the policy never mentioned. Such a level is left untouched until the
+ * route resolves, and a level the policy names explicitly is still refused at
+ * the model boundary.
+ *
  * @param selection - provider, model, and optional effort.
  * @param policy - active policy with `enabled`, `disabled`, and route scope.
  * @param cache - route cache consulted for the exact advertised list.
@@ -93,7 +101,13 @@ export function clampSelection(selection, policy, cache) {
   if (!policy.enabled || policy.disabled.length === 0) return selection
   if (!appliesTo(policy, selection.provider, selection.model)) return selection
   const advertised = cache?.get(selection.provider, selection.model)
-  const efforts = advertised !== undefined && advertised.length > 0 ? advertised : fallbackEfforts()
+  const resolved = advertised !== undefined && advertised.length > 0
+  if (!resolved && selection.reasoningEffort !== undefined) {
+    // No advertised list and a level the known ordering cannot place: leave the
+    // request alone rather than inventing a cheaper level for it.
+    if (effortRank(selection.reasoningEffort) === Number.MAX_SAFE_INTEGER) return selection
+  }
+  const efforts = resolved ? advertised : fallbackEfforts()
   const clamped = clampEffort(selection.reasoningEffort, efforts, {
     ...policy,
     defaultEffort: undefined,

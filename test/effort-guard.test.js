@@ -164,3 +164,18 @@ test('nearestPermitted walks down to the closest allowed level', () => {
   assert.equal(nearestPermitted('max', policy(['max'])), 'high')
   assert.equal(nearestPermitted('max', policy(['max', 'high'])), 'medium')
 })
+
+test('an unrankable level survives a cold cache', () => {
+  // The policy never mentions `turbo`, and the route has not resolved, so the
+  // guard must not invent a replacement for a level it cannot place.
+  const cache = new EffortCache()
+  const selection = { provider: 'p', model: 'm', reasoningEffort: 'turbo' }
+  assert.equal(clampSelection(selection, policy(['max']), cache), selection)
+})
+
+test('a rankable level is still clamped before the route resolves', () => {
+  const cache = new EffortCache()
+  const clamped = clampSelection({ provider: 'p', model: 'm', reasoningEffort: 'max' }, policy(['max']), cache)
+  assert.notEqual(clamped.reasoningEffort, 'max')
+  assert.equal(clamped.reasoningEffort, 'high')
+})

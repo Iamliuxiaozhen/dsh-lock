@@ -18,7 +18,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 /** Name of the cookie carrying an unlock grant. */
 export const UNLOCK_COOKIE = 'dsh_lock'
 
-/** Cookie lifetime ceiling; a grant is also dropped when the browser closes. */
+/** Cookie lifetime ceiling; the cookie itself is session-scoped. */
 export const UNLOCK_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24
 
 /** Failed unlock attempts allowed per client before a cooldown starts. */
@@ -215,6 +215,11 @@ export function readCookie(header, name) {
 
 /**
  * Build a `Set-Cookie` value for one unlock grant.
+ *
+ * The cookie is session-scoped (no `Max-Age`, no `Expires`) so quitting the
+ * browser drops the grant even when the idle deadline has not passed. A page
+ * reload keeps it, because reloading is not closing the app.
+ *
  * @param token - grant token, or undefined to clear the cookie.
  * @param options - attributes for a newly issued cookie.
  * @returns the header value.
@@ -227,6 +232,6 @@ export function unlockCookie(token, options = {}) {
     'SameSite=Strict',
   ]
   if (options.secure === true) attributes.push('Secure')
-  attributes.push(token === undefined ? 'Max-Age=0' : `Max-Age=${UNLOCK_COOKIE_MAX_AGE_SECONDS}`)
+  if (token === undefined) attributes.push('Max-Age=0')
   return attributes.join('; ')
 }
