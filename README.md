@@ -36,7 +36,7 @@ Both features are opt-in. Nothing changes until you configure it.
 Install the directory as a bundle. In the DSH Web GUI open **Settings → Plugins → Add plugin** and choose this directory, or from a terminal:
 
 ```sh
-dsh plugin install /absolute/path/to/dsh-lock
+dsh plugin add /absolute/path/to/dsh-lock
 ```
 
 Then enable **App lock** in **Settings → Plugins**. Both halves activate together; there is nothing to build.
@@ -75,7 +75,13 @@ A disabled level then:
 
 Lowering never moves upward. If a request asks for `Max` and you disabled `Max` and `High`, it runs at the next cheaper permitted level rather than silently costing more. A model-call boundary check refuses a disabled level outright as a backstop, so a request that bypasses the selection path fails instead of spending.
 
-The guard covers every model request the Host makes through the shared LLM service, which includes the agent loop, session-title generation, and compaction summaries. The recorded session log states the level that was actually used, not the level that was asked for.
+With **All models** on, the level list is the union of every level any configured model advertises, so a level only one model supports can still be disabled for it.
+
+### What the guard does and does not cover
+
+The guard applies to every conversation request the agent loop makes, and the recorded session log states the level that was actually used rather than the level that was asked for.
+
+Two auxiliary requests are deliberately exempt from the *default*-effort backstop: session-title generation and compaction summaries. Each picks its own effort (title generation uses the cheapest level the model advertises), and refusing them would break that feature rather than protect your balance. An explicit request for a disabled level is still refused for them. The Host logs a warning when an auxiliary request runs at a disabled default.
 
 ## How it works
 
@@ -131,13 +137,15 @@ Report a security issue through the repository's private advisory rather than a 
 - **The effort guard needs the model's advertised levels.** A route that reports no reasoning metadata offers no levels to disable. A route whose metadata has not been resolved yet is clamped using the plugin's known ordering (`off`, `low`, `medium`, `high`, `max`, `xhigh`), which only ever moves downward.
 - **An unknown effort id is kept in the policy.** A level this release has no label for survives normalization, so disabling it now keeps working after an adapter introduces it.
 - **The idle timeout is a Host-side deadline.** It is refreshed by activity, not by pointer movement, so it measures requests rather than presence.
+- **The lock screen cannot be resized out of the way.** It covers the frame at every width, including the mobile drawer layout, because the point of the lock is that it cannot be dismissed.
+- **Effort levels with no display name show their id.** A route that advertises a level this release has no label for renders the raw id rather than hiding it.
 
 ## Development
 
 The plugin is dependency-free JavaScript, so it runs from a checkout with no install step.
 
 ```sh
-npm test        # node --test, 71 unit tests
+npm test        # node --test, 97 unit and integration tests
 npm run check   # syntax-check the two entry points
 ```
 
