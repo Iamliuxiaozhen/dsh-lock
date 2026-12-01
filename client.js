@@ -64,6 +64,7 @@ window.__ModuleLoader__.load({
       cancel: 'Cancel',
       saving: 'Saving…',
       saveFailed: 'Could not save. Try again.',
+      retry: 'Retry',
       passwordRequired: 'Enter the current password first.',
     }
 
@@ -109,6 +110,7 @@ window.__ModuleLoader__.load({
       cancel: '取消',
       saving: '正在保存…',
       saveFailed: '保存失败，请重试。',
+      retry: '重试',
       passwordRequired: '请先输入当前密码。',
     }
 
@@ -126,6 +128,8 @@ window.__ModuleLoader__.load({
     async function request(path, options = {}) {
       let response
       try {
+        // The one place a network fault is turned into a coded refusal, so no
+        // caller has to guard a request that cannot reject.
         response = await fetch(path, {
           method: options.method ?? 'GET',
           credentials: 'same-origin',
@@ -331,14 +335,20 @@ window.__ModuleLoader__.load({
         if (locked) inputRef.current?.focus()
       }, [locked])
 
-      // A failed first read must not look like a locked app: the retry is the
-      // whole screen, and the user needs to know to reload instead of guessing
-      // a password that cannot be checked.
+      // A failed read cannot be told apart from a locked app, and showing a
+      // broken app with no explanation is worse than asking for a reload: while
+      // the lock is armed every request fails anyway, so the honest answer is
+      // that the lock state is unknown and the page needs a reload.
       if (snapshot.status === 'error') {
         return h('div', { className: 'dlock-veil', role: 'alert' },
           h('div', { className: 'dlock-card' },
             h(LockGlyph, null),
-            h('p', { className: 'dlock-body' }, t('unavailable'))))
+            h('p', { className: 'dlock-body' }, t('unavailable')),
+            h('button', {
+              type: 'button',
+              className: 'dlock-button block',
+              onClick: () => { void store.refresh() },
+            }, t('retry'))))
       }
 
       if (!locked) return null
@@ -417,12 +427,8 @@ window.__ModuleLoader__.load({
         'aria-label': t('lockNow'),
         onClick: async () => {
           const result = await request('/dsh-lock/lock', { method: 'POST', body: {} })
-          if (result.ok === true) {
-            store.accept(result)
-            onUnlock()
-            return
-          }
-          await store.refresh()
+          if (result.ok === true) store.accept(result)
+          else await store.refresh()
         },
       }, wide === false ? h(LockGlyph, null) : t('lockNow'))
     }
