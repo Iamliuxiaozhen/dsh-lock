@@ -570,6 +570,34 @@ window.__ModuleLoader__.load({
     // ---- Settings: effort policy ---------------------------------------------
 
     /**
+     * Collect every effort any model advertises, keyed by id.
+     *
+     * A policy for all models has to offer the union: a level only a later model
+     * supports must still be selectable for it.
+     */
+    function unionEfforts(groups) {
+      const byId = new Map()
+      for (const group of groups ?? []) {
+        for (const model of group.models ?? []) {
+          for (const effort of model.efforts ?? []) {
+            if (!byId.has(effort.id)) byId.set(effort.id, effort)
+          }
+        }
+      }
+      return [...byId.values()]
+    }
+
+    /**
+     * Resolve a level's display name from the offered levels.
+     * @param offered - the levels the editor is showing.
+     * @returns a function from effort id to display name.
+     */
+    function effortName(offered) {
+      const names = new Map(offered.map(effort => [effort.id, effort.name ?? effort.id]))
+      return id => names.get(id) ?? id
+    }
+
+    /**
      * The reasoning-effort policy editor.
      * @param props - the `t` seat, the state, the model catalog, and a writer.
      * @returns the effort section.
