@@ -82,21 +82,27 @@ export function effortRank(id) {
  * The effort levels a user may select on one route.
  *
  * A route advertises its own `efforts` list. The allowed set is that list
- * minus the disabled ids; when `applyToAllModels` is false only the route
- * named by `provider`/`model` is filtered.
+ * minus the disabled ids, for a route the policy applies to.
  *
  * @param efforts - efforts advertised by the exact route.
- * @param policy - normalized policy and the route it may target.
+ * @param policy - normalized policy.
+ * @param provider - route provider id.
+ * @param model - route model id.
  * @returns the selectable subset, or every effort when the policy skips this route.
  */
-export function selectableEfforts(efforts, policy) {
+export function selectableEfforts(efforts, policy, provider, model) {
   if (!Array.isArray(efforts)) return []
-  if (!appliesTo(policy, policy.provider, policy.model)) return efforts
+  if (!appliesTo(policy, provider, model)) return efforts
   return efforts.filter(effort => !policy.disabled.includes(effort.id))
 }
 
 /**
  * Whether a policy targets the given route.
+ *
+ * A policy that applies to all models always matches; a scoped policy matches
+ * only its exact provider and model, so restricting one route never silently
+ * restricts another.
+ *
  * @param policy - policy with `applyToAllModels`, `provider`, and `model`.
  * @param provider - route provider id.
  * @param model - route model id.
@@ -111,20 +117,22 @@ export function appliesTo(policy, provider, model) {
  * Choose a permitted effort that preserves as much of the user's intent as
  * the policy allows.
  *
- * The requested effort is returned unchanged when the policy permits it. A
- * disabled effort falls to the next cheaper permitted level, and when none is
- * cheaper the cheapest permitted level is used, which avoids silently
- * escalating spend. An omitted request falls to the route default when that
- * default is permitted, else to the cheapest permitted level.
+ * The requested effort is returned unchanged when it is permitted. A disabled
+ * effort falls to the next cheaper permitted level, and when none is cheaper
+ * the cheapest permitted level is used — never a pricier one, because clamping
+ * upward would spend more than the request asked for. An omitted request falls
+ * to the route default when permitted, else to the cheapest permitted level.
+ *
+ * Route scoping is the caller's decision: this function only decides among the
+ * levels it is given, so it cannot disagree with the gate the caller applied.
  *
  * @param requested - effort the request asked for, if any.
  * @param efforts - efforts advertised by the exact route, least to most.
- * @param policy - normalized policy and the route it may target.
- * @returns the effort to use, or undefined when the route accepts any value.
+ * @param policy - normalized policy, filtered to levels only.
+ * @returns the effort to use, or the request when the route advertises nothing.
  */
 export function clampEffort(requested, efforts, policy) {
   if (!Array.isArray(efforts) || efforts.length === 0) return requested
-  if (!appliesTo(policy, policy.provider, policy.model)) return requested
 
   const permitted = efforts.filter(effort => !policy.disabled.includes(effort.id))
   if (permitted.length === 0) return requested
