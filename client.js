@@ -201,8 +201,8 @@ window.__ModuleLoader__.load({
 
     const STYLE_ID = 'dsh-lock/styles'
     const CSS = `
-.dlock-veil{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;
-  background:var(--dsw-alias-bg-base);padding:24px}
+.dlock-veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  background:var(--dsw-alias-bg-base);padding:24px;box-sizing:border-box;overflow:auto}
 .dlock-card{width:100%;max-width:360px;background:var(--dsw-alias-bg-layer-1);
   border:.5px solid var(--dsw-alias-border-l1);border-radius:14px;padding:28px 24px;box-sizing:border-box;
   display:flex;flex-direction:column;gap:14px}
@@ -321,6 +321,16 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (locked) inputRef.current?.focus()
       }, [locked])
+
+      // A failed first read must not look like a locked app: the retry is the
+      // whole screen, and the user needs to know to reload instead of guessing
+      // a password that cannot be checked.
+      if (snapshot.status === 'error') {
+        return h('div', { className: 'dlock-veil', role: 'alert' },
+          h('div', { className: 'dlock-card' },
+            h(LockGlyph, null),
+            h('p', { className: 'dlock-body' }, t('unavailable'))))
+      }
 
       if (!locked) return null
 
