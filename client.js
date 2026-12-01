@@ -364,7 +364,21 @@ window.__ModuleLoader__.load({
       const locked = snapshot.state?.locked === true
 
       useEffect(() => {
-        if (locked) inputRef.current?.focus()
+        if (!locked) return
+        inputRef.current?.focus()
+        // The dialog claims `aria-modal`, so the application behind it must be
+        // taken out of both the tab order and the accessibility tree; otherwise
+        // keyboard and screen-reader users can walk the locked app's chrome.
+        const root = document.getElementById('root')
+        const hadInert = root?.hasAttribute('inert') ?? false
+        const hadHidden = root?.getAttribute('aria-hidden')
+        root?.setAttribute('inert', '')
+        root?.setAttribute('aria-hidden', 'true')
+        return () => {
+          if (!hadInert) root?.removeAttribute('inert')
+          if (hadHidden === null || hadHidden === undefined) root?.removeAttribute('aria-hidden')
+          else root?.setAttribute('aria-hidden', hadHidden)
+        }
       }, [locked])
 
       // A failed read cannot be told apart from a locked app, and showing a
