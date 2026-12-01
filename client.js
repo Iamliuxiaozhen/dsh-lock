@@ -31,6 +31,7 @@ window.__ModuleLoader__.load({
       lockNow: 'Lock now',
       lockedOut: 'Too many attempts. Try again in {seconds} s.',
       badPassword: 'That password is not correct.',
+      sessionExpired: 'This session is no longer unlocked. Unlock the app again.',
       unavailable: 'The lock could not be loaded. Reload the page to retry.',
       nav: 'App lock',
       lockSection: 'Password lock',
@@ -66,7 +67,6 @@ window.__ModuleLoader__.load({
       saveFailed: 'Could not save. Try again.',
       retry: 'Retry',
       effortCatalogFailed: 'The model list could not be loaded, so no level can be chosen.',
-      passwordRequired: 'Enter the current password first.',
     }
 
     const zh = {
@@ -78,6 +78,7 @@ window.__ModuleLoader__.load({
       lockNow: '立即锁定',
       lockedOut: '尝试次数过多，请在 {seconds} 秒后重试。',
       badPassword: '密码不正确。',
+      sessionExpired: '本次会话已不再处于解锁状态，请重新解锁。',
       unavailable: '无法读取锁定状态，请刷新页面重试。',
       nav: '应用锁',
       lockSection: '密码锁',
@@ -113,7 +114,6 @@ window.__ModuleLoader__.load({
       saveFailed: '保存失败，请重试。',
       retry: '重试',
       effortCatalogFailed: '无法读取模型列表，暂时无法选择等级。',
-      passwordRequired: '请先输入当前密码。',
     }
 
     const LOCALE_NS = 'dsh-lock'
@@ -200,6 +200,32 @@ window.__ModuleLoader__.load({
      * instead of after the next scheduled retry.
      */
     let onUnlock = () => {}
+
+    /**
+     * Turn one refusal into a message the user can act on.
+     *
+     * Every surface shares this so a cooldown reads as a cooldown everywhere,
+     * and an expired session asks the user to unlock instead of pretending the
+     * password field it does not show is at fault.
+     *
+     * @param t - the `t` seat.
+     * @param failure - coded refusal from the Host.
+     * @returns the message, or undefined when there is nothing to say.
+     */
+    function refusalMessage(t, failure) {
+      if (failure === undefined) return undefined
+      if (failure.error === 'cooldown') {
+        const seconds = Math.max(1, Math.ceil((failure.retryAfterMs ?? 30_000) / 1000))
+        return t('lockedOut', { seconds })
+      }
+      if (failure.error === 'bad-password') return t('badPassword')
+      if (failure.error === 'invalid-password') {
+        return failure.reason === 'too-long' ? t('passwordTooLong') : t('passwordTooShort')
+      }
+      if (failure.error === 'locked') return t('sessionExpired')
+      if (failure.error === 'not-locked') return undefined
+      return t('saveFailed')
+    }
 
     /** Read the state once per page from whichever surface mounts first. */
     function useLockSnapshot() {
@@ -371,16 +397,9 @@ window.__ModuleLoader__.load({
         setFailure(result)
       }
 
-      const message = (() => {
-        if (failure === undefined) return undefined
-        if (failure.error === 'cooldown') {
-          const seconds = Math.max(1, Math.ceil((failure.retryAfterMs ?? 30_000) / 1000))
-          return t('lockedOut', { seconds })
-        }
-        if (failure.error === 'bad-password') return t('badPassword')
-        if (failure.error === 'not-locked') return undefined
-        return t('unavailable')
-      })()
+      const message = failure === undefined
+        ? undefined
+        : (failure.error === 'unavailable' ? t('unavailable') : refusalMessage(t, failure))
 
       return h('div', {
         className: 'dlock-veil',
@@ -465,13 +484,7 @@ window.__ModuleLoader__.load({
         })
         setBusy(false)
         if (result.ok !== true) {
-          if (result.error === 'invalid-password') {
-            setError(result.reason === 'too-long' ? t('passwordTooLong') : t('passwordTooShort'))
-          } else if (result.error === 'bad-password') {
-            setError(t('badPassword'))
-          } else {
-            setError(t('saveFailed'))
-          }
+          setError(refusalMessage(t, result))
           return
         }
         setCurrent('')
@@ -734,7 +747,7 @@ window.__ModuleLoader__.load({
         })
         setBusy(false)
         if (result.ok !== true) {
-          setError(result.error === 'bad-password' ? t('badPassword') : t('saveFailed'))
+          setError(refusalMessage(t, result))
           return
         }
         store.accept(result)
@@ -819,7 +832,7 @@ window.__ModuleLoader__.load({
           store.accept(result)
           return true
         }
-        setError(result.error === 'locked' ? t('passwordRequired') : t('saveFailed'))
+        setError(refusalMessage(t, result))
         return false
       }
 
