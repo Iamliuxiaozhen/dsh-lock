@@ -15,7 +15,6 @@
  * @module dsh-lock/host
  */
 
-import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { EffortCache, installEffortGuard, isDisabled } from './effort-guard.js'
 import { apiGate } from './gate.js'
 import { hashPassword, PASSWORD_ERROR, validatePassword, verifyPassword } from './password.js'
@@ -27,8 +26,7 @@ import {
   normalizeEffortPolicy,
   normalizeIdleTimeout,
   normalizeState,
-  OWNED_SCOPE,
-  STATE_RECORD_ID,
+  STATE_RECORD_ADDRESS,
   STATE_VERSION,
 } from './state.js'
 import {
@@ -61,8 +59,13 @@ export const ERROR = Object.freeze({
   UNAVAILABLE: 'unavailable',
 })
 
-/** The record address, branded by the credential service. */
-const STATE_KEY = credentialKey(OWNED_SCOPE, STATE_RECORD_ID)
+/**
+ * The credential record address.
+ *
+ * The credential service accepts the joined `<scope>/<id>` string directly, so
+ * this file needs no DSH import to name it.
+ */
+const STATE_KEY = STATE_RECORD_ADDRESS
 
 /**
  * Answer one lock route with JSON.
@@ -310,7 +313,12 @@ export function apply(ctx) {
 
   // ---- Request gate -----------------------------------------------------------
 
+  // `connection/request` covers HTTP requests to the shared API channel. The
+  // Remote event and stream traffic reaches the Host over a WebSocket upgrade
+  // instead, which that waterfall never sees, so both halves are gated here.
   ctx.inject(['connection'], (connectionCtx) => {
+    const connection = connectionCtx.connection
+
     connectionCtx.effect(() => connectionCtx.on('connection/request', async (request, response, next) => {
       const url = new URL(request.url ?? '/', 'http://dsh.invalid')
       if (apiGate({ locked: isLockedFor(request), pathname: url.pathname }) === undefined) {
@@ -319,6 +327,31 @@ export function apply(ctx) {
       }
       sendJson(response, 401, { ok: false, error: 'locked' })
     }), 'dsh-lock: api gate')
+
+    // The upgrade path shares `admit` with HTTP, so wrapping it also covers the
+    // stream mux. The wrapper is an own property restored on disposal.
+    if (typeof connection.admit !== 'function') return () => {}
+    const hadAdmit = Object.hasOwn(connection, 'admit')
+    const ownAdmit = connection.admit
+    const baseAdmit = connection.admit.bind(connection)
+    connection.admit = (request) => {
+      const admission = baseAdmit(request)
+      if ('rejection' in admission) return admission
+      // An in-process Peer carries no request, and a lock screen cannot be
+      // shown to it; only a real browser request is gated.
+      if (request === undefined) return admission
+      if (!isLockedFor(request)) return admission
+      const pathname = new URL(request.url ?? '/', 'http://dsh.invalid').pathname
+      // The lock's own routes must stay reachable, or a locked browser could
+      // never present the password that unlocks it.
+      if (apiGate({ locked: true, pathname }) === undefined) return admission
+      return { rejection: 401 }
+    }
+
+    return () => {
+      if (hadAdmit) connection.admit = ownAdmit
+      else delete connection.admit
+    }
   })
 
   // ---- Lock routes ------------------------------------------------------------
