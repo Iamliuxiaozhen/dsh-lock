@@ -607,7 +607,12 @@ window.__ModuleLoader__.load({
       const groups = catalog.groups ?? []
       const provider = groups.find(group => group.id === policy.provider) ?? groups[0]
       const model = provider?.models.find(row => row.id === policy.model) ?? provider?.models[0]
-      const efforts = model?.efforts ?? []
+
+      // A policy for every model must offer every level any model advertises;
+      // otherwise a level the first model happens not to support could never be
+      // disabled, and "All models" would be a promise it cannot keep.
+      const offered = policy.applyToAllModels ? unionEfforts(groups) : (model?.efforts ?? [])
+      const nameOf = effortName(offered)
 
       const savePolicy = patch => save({ effortPolicy: { ...policy, ...patch } })
 
@@ -663,30 +668,30 @@ window.__ModuleLoader__.load({
             }, (provider?.models ?? []).map(row => h('option', { key: row.id, value: row.id }, row.name)))))
         }
 
-        if (efforts.length === 0) {
+        if (offered.length === 0) {
           body.push(h('p', { className: 'dlock-muted', key: 'none' }, t('effortUnavailable')))
         } else {
           body.push(h('div', { className: 'dlock-group', key: 'chips' },
             h('span', { className: 'dlock-label' }, t('effortDisabled')),
-            h('div', { className: 'dlock-chips' }, efforts.map(id =>
+            h('div', { className: 'dlock-chips' }, offered.map(effort =>
               h('button', {
-                key: id,
+                key: effort.id,
                 type: 'button',
                 className: 'dlock-chip',
-                'aria-pressed': policy.disabled.includes(id) ? 'true' : 'false',
+                'aria-pressed': policy.disabled.includes(effort.id) ? 'true' : 'false',
                 disabled: busy,
                 onClick: () => {
-                  const disabled = policy.disabled.includes(id)
-                    ? policy.disabled.filter(entry => entry !== id)
-                    : [...policy.disabled, id]
+                  const disabled = policy.disabled.includes(effort.id)
+                    ? policy.disabled.filter(entry => entry !== effort.id)
+                    : [...policy.disabled, effort.id]
                   void savePolicy({ disabled })
                 },
-              }, id)))))
+              }, effort.name ?? effort.id)))))
         }
 
         if (policy.disabled.length > 0) {
           body.push(h('p', { className: 'dlock-note', role: 'status', key: 'active' },
-            t('effortActiveLevels', { levels: policy.disabled.join(', ') })))
+            t('effortActiveLevels', { levels: policy.disabled.map(nameOf).join(', ') })))
         }
       }
 
