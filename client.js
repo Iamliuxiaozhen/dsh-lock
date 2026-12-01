@@ -19,6 +19,10 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
     const { useEffect, useRef, useState, useSyncExternalStore } = React
+    // A portal is the only way out of the overlay seat's stacking context: the
+    // seat is `position:absolute; z-index:20` inside the frame, while the mobile
+    // sidebar drawer paints at 71 and would cover a lock card rendered inside it.
+    const { createPortal } = require('react-dom')
 
     // ---- Copy -----------------------------------------------------------------
 
@@ -242,7 +246,7 @@ window.__ModuleLoader__.load({
 
     const STYLE_ID = 'dsh-lock/styles'
     const CSS = `
-.dlock-veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+.dlock-veil{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;
   background:var(--dsw-alias-bg-base);padding:24px;box-sizing:border-box;overflow:auto}
 .dlock-card{width:100%;max-width:360px;background:var(--dsw-alias-bg-layer-1);
   border:.5px solid var(--dsw-alias-border-l1);border-radius:14px;padding:28px 24px;box-sizing:border-box;
@@ -368,7 +372,7 @@ window.__ModuleLoader__.load({
       // the lock is armed every request fails anyway, so the honest answer is
       // that the lock state is unknown and the page needs a reload.
       if (snapshot.status === 'error') {
-        return h('div', { className: 'dlock-veil', role: 'alert' },
+        return createPortal(h('div', { className: 'dlock-veil', role: 'alert' },
           h('div', { className: 'dlock-card' },
             h(LockGlyph, null),
             h('p', { className: 'dlock-body' }, t('unavailable')),
@@ -376,7 +380,7 @@ window.__ModuleLoader__.load({
               type: 'button',
               className: 'dlock-button block',
               onClick: () => { void store.refresh() },
-            }, t('retry'))))
+            }, t('retry')))), document.body)
       }
 
       if (!locked) return null
@@ -401,7 +405,7 @@ window.__ModuleLoader__.load({
         ? undefined
         : (failure.error === 'unavailable' ? t('unavailable') : refusalMessage(t, failure))
 
-      return h('div', {
+      return createPortal(h('div', {
         className: 'dlock-veil',
         role: 'dialog',
         'aria-modal': 'true',
@@ -428,7 +432,7 @@ window.__ModuleLoader__.load({
           type: 'submit',
           className: 'dlock-button block',
           disabled: busy || password.length === 0,
-        }, busy ? t('unlocking') : t('unlock'))))
+        }, busy ? t('unlocking') : t('unlock')))), document.body)
     }
 
     // ---- Sidebar lock action --------------------------------------------------
