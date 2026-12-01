@@ -185,6 +185,15 @@ window.__ModuleLoader__.load({
     const store = createLockStore()
     /** Guards the one-time initial read against a re-render. */
     let started = false
+    /**
+     * Called after an unlock succeeds.
+     *
+     * The Host refused every API request while the page was locked, so the
+     * connection is sitting in its retry backoff. Reconnecting now replaces
+     * that wait, and the page loads its data as soon as the grant exists
+     * instead of after the next scheduled retry.
+     */
+    let onUnlock = () => {}
 
     /** Read the state once per page from whichever surface mounts first. */
     function useLockSnapshot() {
@@ -344,6 +353,7 @@ window.__ModuleLoader__.load({
         setPassword('')
         if (result.ok === true) {
           store.accept(result)
+          onUnlock()
           return
         }
         setFailure(result)
@@ -409,6 +419,7 @@ window.__ModuleLoader__.load({
           const result = await request('/dsh-lock/lock', { method: 'POST', body: {} })
           if (result.ok === true) {
             store.accept(result)
+            onUnlock()
             return
           }
           await store.refresh()
@@ -459,6 +470,7 @@ window.__ModuleLoader__.load({
         setNext('')
         setConfirm('')
         store.accept(result)
+        onUnlock()
         setNotice(t('passwordSaved'))
       }
 
@@ -808,7 +820,7 @@ window.__ModuleLoader__.load({
     // ---- Plugin ---------------------------------------------------------------
 
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'locale', 'connection'],
 
       /**
        * Register the lock screen, the sidebar action, and the settings page.
@@ -845,6 +857,19 @@ window.__ModuleLoader__.load({
           label: () => translate()('nav'),
           locale: LOCALE_NS,
         }, LockSettings))
+
+        // Recover the page as soon as a grant exists, rather than waiting for
+        // the connection's scheduled retry after the Host has been refusing.
+        const connection = ctx.get?.('connection')
+        onUnlock = () => {
+          if (connection === undefined) return
+          try {
+            connection.reconnect()
+          } catch {
+            // A reconnect that cannot start is already covered by the loop's
+            // own retry schedule, so a failure here needs no user-facing reply.
+          }
+        }
 
         // Learn the lock state before the first paint.
         void store.refresh()
