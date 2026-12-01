@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "App lock",
+    "description": "Require a password before the Web GUI opens, and disable costly reasoning efforts such as High and Max so a long run cannot drain your balance. Set the password in Settings → App lock; after that, every visit asks for it first. Unlock grants last while the browser stays open, and a password change ends every other unlocked session."
+  }
+}
